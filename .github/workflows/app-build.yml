@@ -1,0 +1,26 @@
+# Compiles the app on a GitHub macOS runner (no signing) to catch build errors early.
+# Shipping to TestFlight is done by Codemagic (see codemagic.yaml).
+name: App build check
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build for simulator
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project HotspotKeeper.xcodeproj \
+            -scheme HotspotKeeper \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO | tail -n 80

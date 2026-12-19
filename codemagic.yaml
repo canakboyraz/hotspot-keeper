@@ -1,0 +1,47 @@
+# Codemagic builds the app on a cloud Mac and sends it to TestFlight.
+# Setup steps are in README.md.
+workflows:
+  ios-testflight:
+    name: iOS → TestFlight
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    integrations:
+      # Same App Store Connect API key as Kickoff Manager.
+      app_store_connect: kickoff_asc
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        # Must match PRODUCT_BUNDLE_IDENTIFIER in project.yml.
+        bundle_identifier: com.canakboyraz.hotspotkeeper
+      vars:
+        XCODE_PROJECT: HotspotKeeper.xcodeproj
+        XCODE_SCHEME: HotspotKeeper
+      xcode: latest
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Generate Xcode project
+        script: xcodegen generate
+      - name: Use signing profiles
+        script: xcode-project use-profiles
+      - name: Set build number
+        # BUILD_NUMBER is Codemagic's own counter for this app, so every build is higher than the last.
+        script: agvtool new-version -all "$BUILD_NUMBER"
+      - name: Build IPA
+        script: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
