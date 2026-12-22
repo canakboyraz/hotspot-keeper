@@ -96,7 +96,7 @@ final class KeeperEngine: ObservableObject {
     init() {
         let defaults = UserDefaults.standard
         let saved = defaults.integer(forKey: Keys.interval)
-        interval = saved > 0 ? saved : 10
+        interval = saved > 0 ? min(saved, 30) : 10
         notifyOnDrop = defaults.object(forKey: Keys.notify) as? Bool ?? true
 
         monitor.pathUpdateHandler = { [weak self] path in
