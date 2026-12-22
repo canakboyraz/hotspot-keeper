@@ -8,6 +8,10 @@ Hatsız iPhone, başka bir iPhone'un Kişisel Erişim Noktası'na bağlıyken ba
 - **Küçük kontrol isteği:** Seçilen aralıkla (varsayılan 10 sn) `captive.apple.com` adresine HEAD isteği gönderir. Bağlantı hiç boşta kalmadığı için erişim noktası kapanmaz. Harcanan veri ekranda görünür.
 - **Bildirim:** Art arda 2 kontrol başarısız olursa "Bağlantı koptu", bağlantı dönünce "Bağlantı geri geldi" bildirimi gönderir.
 - **Otomatik yeniden bağlanma:** Kaydedilen erişim noktasına iOS kendisi döner; uygulama ekrandayken ayrıca 10 saniyede bir dener.
+- **Kısayollar:** "Bağlantı Tutucu'yu Başlat" eylemi Wi-Fi otomasyonuyla kullanılabilir.
+- **Paket uyarısı:** Aylık paketin %80 ve %100'ünde bildirim gelir.
+- **Pil tasarrufu:** Bağlantı 10 dk sorunsuzsa 20 sn'de, 30 dk sorunsuzsa 30 sn'de bir kontrol eder. Bu sırada kopma olursa 24 saat duraklar.
+- **Kilit ekranı / Dynamic Island** durumu ve **haftalık kopma özeti**.
 - **Geçmiş:** Kopmaların saati, nedeni ve süresi telefonda kaydedilir.
 - **Bekçi bildirimi:** iOS uygulamayı durdurursa yaklaşık 5 dakika içinde "Bağlantı Tutucu durdu" bildirimi gelir.
 - Uygulama kapatılmadan önce açıksa, tekrar açıldığında kendiliğinden başlar.
