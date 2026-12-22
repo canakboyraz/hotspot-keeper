@@ -10,7 +10,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0.0"
+    MARKETING_VERSION: "1.1.0"
     CURRENT_PROJECT_VERSION: "1"
     VERSIONING_SYSTEM: apple-generic
 
@@ -35,6 +35,8 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # Keeps the app running in the background while it plays silent audio.
         UIBackgroundModes: [audio]
+        # Without this iOS may close the Wi-Fi link after 30 minutes with the screen locked.
+        UIRequiresPersistentWiFi: true
         # The connection check uses plain HTTP to captive.apple.com only.
         NSAppTransportSecurity:
           NSExceptionDomains:

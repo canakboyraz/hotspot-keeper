@@ -9,8 +9,10 @@ struct ContentView: View {
                 VStack(spacing: 20) {
                     StatusCard()
                     startButton
+                    UsageCard()
                     StatsCard()
                     SettingsCard()
+                    LogCard()
                     infoText
                 }
                 .padding(20)
@@ -39,7 +41,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Ses çıkarmaz, hoparlörü kullanmaz. YouTube, Spotify gibi uygulamaların sesini kesmez.",
                   systemImage: "speaker.slash")
-            Label("Arka planda birkaç saniyede bir çok küçük bir istek gönderir. 20 sn aralıkla günde yaklaşık 2–3 MB veri harcar.",
+            Label("Arka planda birkaç saniyede bir çok küçük bir istek gönderir. Harcadığı veriyi yukarıda görebilirsin.",
                   systemImage: "antenna.radiowaves.left.and.right")
             Label("Uygulamayı uygulama değiştiriciden yukarı kaydırıp kapatırsan çalışmayı bırakır.",
                   systemImage: "exclamationmark.triangle")
@@ -111,6 +113,107 @@ private struct StatusCard: View {
     }
 }
 
+// MARK: - Data usage
+
+private struct UsageCard: View {
+    @EnvironmentObject private var keeper: KeeperEngine
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Veri kullanımı").font(.headline)
+                Spacer()
+                Button("Sıfırla") { keeper.resetUsage() }
+                    .font(.footnote)
+            }
+            Grid(alignment: .trailing, horizontalSpacing: 16, verticalSpacing: 10) {
+                GridRow {
+                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                    Text("Bugün")
+                    Text("Bu ay")
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                GridRow {
+                    Text("Erişim noktası (tüm telefon)")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(size(keeper.usage.hotspotToday)).bold()
+                    Text(size(keeper.usage.hotspotMonth)).bold()
+                }
+                GridRow {
+                    Text("Sadece bu uygulama")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(size(keeper.usage.appToday))
+                    Text(size(keeper.usage.appMonth))
+                }
+                .foregroundStyle(.secondary)
+            }
+            .font(.subheadline)
+            .monospacedDigit()
+            Text("Uygulama çalışırken ölçülür, yaklaşık değerdir.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .background(Color.white.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func size(_ bytes: Int64) -> String {
+        let mb = Double(bytes) / 1_000_000
+        let tr = Locale(identifier: "tr_TR")
+        if mb >= 1000 { return String(format: "%.2f GB", locale: tr, mb / 1000) }
+        return String(format: mb >= 100 ? "%.0f MB" : "%.1f MB", locale: tr, mb)
+    }
+}
+
+// MARK: - History
+
+private struct LogCard: View {
+    @EnvironmentObject private var keeper: KeeperEngine
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Geçmiş").font(.headline)
+                Spacer()
+                if !keeper.log.isEmpty {
+                    Button("Temizle") { keeper.clearLog() }
+                        .font(.footnote)
+                }
+            }
+            if keeper.log.isEmpty {
+                Text("Kopma olursa saati ve nedeni burada görünür.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(keeper.log.prefix(30)) { entry in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Circle().fill(color(entry.kind)).frame(width: 8, height: 8)
+                    Text(entry.text)
+                    Spacer()
+                    Text(entry.date, format: .dateTime.day().month(.twoDigits).hour().minute())
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                .font(.footnote)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color.white.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func color(_ kind: LogEntry.Kind) -> Color {
+        switch kind {
+        case .good: return .green
+        case .bad: return .red
+        case .info: return .gray
+        }
+    }
+}
+
 // MARK: - Stats
 
 private struct StatsCard: View {
@@ -118,7 +221,7 @@ private struct StatsCard: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            row("Ağ", keeper.onWiFi ? "Wi-Fi" : "Wi-Fi değil")
+            row("Ağ", keeper.onHotspot ? "Kişisel Erişim Noktası" : keeper.onWiFi ? "Wi-Fi" : "Wi-Fi yok")
             Divider()
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 row("Son başarılı kontrol", lastSuccessText(now: context.date))
@@ -164,10 +267,10 @@ private struct SettingsCard: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             Picker("Kontrol sıklığı", selection: $keeper.interval) {
+                Text("5 sn").tag(5)
                 Text("10 sn").tag(10)
                 Text("20 sn").tag(20)
                 Text("30 sn").tag(30)
-                Text("60 sn").tag(60)
             }
             .pickerStyle(.segmented)
 

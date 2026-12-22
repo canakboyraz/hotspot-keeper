@@ -5,8 +5,10 @@ Hatsız iPhone, başka bir iPhone'un Kişisel Erişim Noktası'na bağlıyken ba
 ## Nasıl çalışır
 
 - **Sessiz ses:** Uygulama arka planda tamamen sessiz bir ses çalar (`.mixWithOthers`). Böylece iOS uygulamayı askıya almaz. Hoparlörü kullanmaz, başka uygulamaların (YouTube, Spotify, Netflix) sesini kesmez.
-- **Küçük kontrol isteği:** Seçilen aralıkla (varsayılan 20 sn) `captive.apple.com` adresine HEAD isteği gönderir. Bağlantı hiç boşta kalmadığı için erişim noktası kapanmaz. 20 sn aralıkla günde yaklaşık 2–3 MB veri harcar.
+- **Küçük kontrol isteği:** Seçilen aralıkla (varsayılan 10 sn) `captive.apple.com` adresine HEAD isteği gönderir. Bağlantı hiç boşta kalmadığı için erişim noktası kapanmaz. Harcanan veri ekranda görünür.
 - **Bildirim:** Art arda 2 kontrol başarısız olursa "Bağlantı koptu", bağlantı dönünce "Bağlantı geri geldi" bildirimi gönderir.
+- **Geçmiş:** Kopmaların saati, nedeni ve süresi telefonda kaydedilir.
+- **Bekçi bildirimi:** iOS uygulamayı durdurursa yaklaşık 5 dakika içinde "Bağlantı Tutucu durdu" bildirimi gelir.
 - Uygulama kapatılmadan önce açıksa, tekrar açıldığında kendiliğinden başlar.
 
 Uygulama değiştiriciden yukarı kaydırıp kapatırsan çalışmayı bırakır. Arka planda açık bırakman yeterli.
