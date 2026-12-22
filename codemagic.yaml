@@ -10,9 +10,12 @@ workflows:
       app_store_connect: kickoff_asc
     environment:
       ios_signing:
-        distribution_type: app_store
-        # Must match PRODUCT_BUNDLE_IDENTIFIER in project.yml.
-        bundle_identifier: com.canakboyraz.hotspotkeeper
+        # Reference names in Codemagic → Settings → Code signing identities.
+        # After changing capabilities, regenerate the profile, fetch it again and update the name here.
+        provisioning_profiles:
+          - hotspot_appstore_v2
+        certificates:
+          - kickoff_distribution
       vars:
         XCODE_PROJECT: HotspotKeeper.xcodeproj
         XCODE_SCHEME: HotspotKeeper
