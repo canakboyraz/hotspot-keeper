@@ -9,6 +9,7 @@ struct ContentView: View {
                 VStack(spacing: 20) {
                     StatusCard()
                     startButton
+                    HotspotCard()
                     UsageCard()
                     StatsCard()
                     SettingsCard()
@@ -109,6 +110,79 @@ private struct StatusCard: View {
         case .online: return "Bağlantı canlı"
         case .offline: return "Bağlantı yok"
         case .unknown: return "Kontrol ediliyor…"
+        }
+    }
+}
+
+// MARK: - Hotspot to rejoin
+
+private struct HotspotCard: View {
+    @EnvironmentObject private var keeper: KeeperEngine
+    @StateObject private var reader = CurrentNetworkReader()
+    @State private var name = ""
+    @State private var password = ""
+
+    private var canSave: Bool {
+        !name.isEmpty && name.utf8.count <= 32 && (8...63).contains(password.count)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Otomatik yeniden bağlanma").font(.headline)
+            if keeper.hotspotName.isEmpty { form } else { saved }
+            if let message = keeper.joinMessage ?? reader.message {
+                Text(message).font(.footnote).foregroundStyle(.orange)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color.white.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var saved: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label(keeper.hotspotName, systemImage: "personalhotspot")
+                Spacer()
+                Button("Değiştir") {
+                    name = keeper.hotspotName
+                    password = ""
+                    keeper.forgetHotspot()
+                }
+                .font(.footnote)
+            }
+            Button {
+                keeper.joinNow()
+            } label: {
+                Text(keeper.joining ? "Bağlanıyor…" : "Şimdi bağlan").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(keeper.joining)
+        }
+    }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Kopunca bağlanılacak erişim noktasını bir kez kaydet.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            TextField("Ağ adı, örneğin iPhone 12", text: $name)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .textFieldStyle(.roundedBorder)
+            Button("Şu an bağlı olduğum ağı kullan") { reader.read { name = $0 } }
+                .font(.footnote)
+            SecureField("Erişim noktası şifresi", text: $password)
+                .textFieldStyle(.roundedBorder)
+            Button {
+                keeper.saveHotspot(name: name, password: password)
+                password = ""
+            } label: {
+                Text("Kaydet ve bağlan").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!canSave)
         }
     }
 }

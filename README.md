@@ -7,6 +7,7 @@ Hatsız iPhone, başka bir iPhone'un Kişisel Erişim Noktası'na bağlıyken ba
 - **Sessiz ses:** Uygulama arka planda tamamen sessiz bir ses çalar (`.mixWithOthers`). Böylece iOS uygulamayı askıya almaz. Hoparlörü kullanmaz, başka uygulamaların (YouTube, Spotify, Netflix) sesini kesmez.
 - **Küçük kontrol isteği:** Seçilen aralıkla (varsayılan 10 sn) `captive.apple.com` adresine HEAD isteği gönderir. Bağlantı hiç boşta kalmadığı için erişim noktası kapanmaz. Harcanan veri ekranda görünür.
 - **Bildirim:** Art arda 2 kontrol başarısız olursa "Bağlantı koptu", bağlantı dönünce "Bağlantı geri geldi" bildirimi gönderir.
+- **Otomatik yeniden bağlanma:** Kaydedilen erişim noktasına iOS kendisi döner; uygulama ekrandayken ayrıca 10 saniyede bir dener.
 - **Geçmiş:** Kopmaların saati, nedeni ve süresi telefonda kaydedilir.
 - **Bekçi bildirimi:** iOS uygulamayı durdurursa yaklaşık 5 dakika içinde "Bağlantı Tutucu durdu" bildirimi gelir.
 - Uygulama kapatılmadan önce açıksa, tekrar açıldığında kendiliğinden başlar.
@@ -29,7 +30,7 @@ codemagic.yaml                      Bulutta derleme + TestFlight
 
 Codemagic'teki `kickoff_asc` API anahtarı ve Apple Distribution sertifikası bu uygulama için de kullanılır.
 
-1. **Bundle ID:** developer.apple.com → Identifiers → **+** → App IDs → App → Bundle ID: `com.canakboyraz.hotspotkeeper`. Ek yetenek seçmeye gerek yok.
+1. **Bundle ID:** developer.apple.com → Identifiers → **+** → App IDs → App → Bundle ID: `com.canakboyraz.hotspotkeeper`. **Hotspot** ve **Access Wi-Fi Information** yeteneklerini aç.
 2. **Uygulama kaydı:** App Store Connect → Uygulamalar → **+** → Yeni Uygulama → iOS, ad "Bağlantı Tutucu" (alınmışsa başka bir ad), Bundle ID olarak yukarıdakini seç.
 3. **Profil:** developer.apple.com → Profiles → **+** → **App Store Connect** → bu Bundle ID → mevcut Distribution sertifikası. Sonra Codemagic → Team settings → Code signing identities → iOS provisioning profiles → **Fetch profiles**.
 4. **Codemagic:** Add application → bu repo → codemagic.yaml.

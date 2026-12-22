@@ -39,6 +39,10 @@ final class KeeperEngine: ObservableObject {
     @Published private(set) var audioProblem: String?
     @Published private(set) var usage = UsageMeter.load()
     @Published private(set) var log = EventLog.load()
+    /// Name of the hotspot to rejoin by itself; empty when none is saved.
+    @Published private(set) var hotspotName = SavedHotspot.name
+    @Published private(set) var joining = false
+    @Published private(set) var joinMessage: String?
 
     /// Seconds between pings.
     @Published var interval: Int {
@@ -70,6 +74,9 @@ final class KeeperEngine: ObservableObject {
     private var dropStarted: Date?
     private var lastCounters: WiFiCounters?
     private var lastWatchdog: Date?
+    private var lastJoin: Date?
+    private var triedInBackground = false
+    private var joinDeclined = false
     private var pathKnown = false
     private var audioInterrupted = false
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
@@ -156,6 +163,79 @@ final class KeeperEngine: ObservableObject {
     func refreshIfNeeded() {
         guard isRunning else { return }
         tick()
+        if pathKnown && !onWiFi { rejoinIfPossible() }
+    }
+
+    // MARK: Rejoining the hotspot
+
+    func saveHotspot(name: String, password: String) {
+        guard SavedHotspot.save(name: name, password: password) else {
+            joinMessage = "Şifre kaydedilemedi."
+            return
+        }
+        if !hotspotName.isEmpty && hotspotName != name { WiFiJoiner.forget(name: hotspotName) }
+        hotspotName = name
+        joinNow()
+    }
+
+    func forgetHotspot() {
+        WiFiJoiner.forget(name: hotspotName)
+        SavedHotspot.clear()
+        hotspotName = ""
+        joinMessage = nil
+    }
+
+    /// The user asked for it, so earlier refusals no longer count.
+    func joinNow() {
+        joinDeclined = false
+        lastJoin = nil
+        join(inBackground: false)
+    }
+
+    /// Called while the Wi-Fi link is down. iOS joins networks for an app only when it is on screen,
+    /// so in the background this is tried once per drop; on screen, every 10 seconds.
+    private func rejoinIfPossible() {
+        guard !hotspotName.isEmpty, !joinDeclined else { return }
+        let background = UIApplication.shared.applicationState == .background
+        if background {
+            guard !triedInBackground else { return }
+            triedInBackground = true
+        } else if let last = lastJoin, Date().timeIntervalSince(last) < 10 {
+            return
+        }
+        join(inBackground: background)
+    }
+
+    private func join(inBackground: Bool) {
+        // iOS sometimes never answers when Wi-Fi is off, so a pending try expires after 30 seconds.
+        if joining, let last = lastJoin, Date().timeIntervalSince(last) < 30 { return }
+        guard let password = SavedHotspot.password else {
+            joinMessage = "Şifre okunamadı, ağı yeniden kaydet."
+            return
+        }
+        let name = hotspotName
+        let started = Date()
+        lastJoin = started
+        joining = true
+        joinMessage = nil
+        Task { @MainActor in
+            let outcome = await WiFiJoiner.join(name: name, password: password)
+            guard lastJoin == started else { return }
+            joining = false
+            switch outcome {
+            case .accepted:
+                addLog(.info, "Yeniden bağlanma istendi: \(name)")
+                ping()
+            case .declined where !inBackground:
+                joinDeclined = true
+                joinMessage = "Bağlanma izni verilmedi."
+            case .declined:
+                addLog(.info, "iOS arka planda bağlanmaya izin vermedi")
+            case .failed(let reason):
+                if !inBackground { joinMessage = "Bağlanılamadı: \(reason)" }
+                addLog(.info, "Yeniden bağlanma denemesi başarısız")
+            }
+        }
     }
 
     /// Runs on every timer beat.
@@ -386,6 +466,7 @@ final class KeeperEngine: ObservableObject {
             lastLatencyMs = latencyMs
             consecutiveFails = 0
             linkState = .online
+            triedInBackground = false
             retryTask?.cancel()
             retryTask = nil
             if let since = dropStarted {
@@ -405,12 +486,15 @@ final class KeeperEngine: ObservableObject {
                     dropStarted = Date()
                     if onWiFi { addLog(.bad, "Wi-Fi bağlı ama internet yok") }
                 }
+                if pathKnown && !onWiFi { rejoinIfPossible() }
                 if !dropNotified {
                     dropNotified = true
                     notify(title: "Bağlantı koptu",
                            body: onWiFi
                                ? "Wi-Fi bağlı ama internet gelmiyor. Diğer telefonun çekim gücüne bak."
-                               : "Yeniden bağlanmak için Wi-Fi ayarlarından erişim noktasını seç.")
+                               : hotspotName.isEmpty
+                                   ? "Yeniden bağlanmak için Wi-Fi ayarlarından erişim noktasını seç."
+                                   : "Buna dokun, uygulama \(hotspotName) ağına yeniden bağlansın.")
                 }
             }
             retrySoon()

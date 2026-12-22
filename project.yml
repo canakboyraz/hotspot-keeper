@@ -10,7 +10,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.1.0"
+    MARKETING_VERSION: "1.2.0"
     CURRENT_PROJECT_VERSION: "1"
     VERSIONING_SYSTEM: apple-generic
 
@@ -20,6 +20,11 @@ targets:
     platform: iOS
     sources:
       - path: App
+    entitlements:
+      path: App/HotspotKeeper.entitlements
+      properties:
+        com.apple.developer.networking.HotspotConfiguration: true
+        com.apple.developer.networking.wifi-info: true
     info:
       path: App/Info.plist
       properties:
@@ -35,6 +40,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # Keeps the app running in the background while it plays silent audio.
         UIBackgroundModes: [audio]
+        NSLocationWhenInUseUsageDescription: Bağlı olduğun Wi-Fi ağının adını okumak için gerekiyor. Konumun kullanılmaz ve kaydedilmez.
         # Without this iOS may close the Wi-Fi link after 30 minutes with the screen locked.
         UIRequiresPersistentWiFi: true
         # The connection check uses plain HTTP to captive.apple.com only.
