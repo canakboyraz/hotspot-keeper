@@ -10,7 +10,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.2.0"
+    MARKETING_VERSION: "1.3.0"
     CURRENT_PROJECT_VERSION: "1"
     VERSIONING_SYSTEM: apple-generic
 
@@ -20,6 +20,9 @@ targets:
     platform: iOS
     sources:
       - path: App
+      - path: Shared
+    dependencies:
+      - target: HotspotKeeperWidgets
     entitlements:
       path: App/HotspotKeeper.entitlements
       properties:
@@ -43,6 +46,7 @@ targets:
         NSLocationWhenInUseUsageDescription: Bağlı olduğun Wi-Fi ağının adını okumak için gerekiyor. Konumun kullanılmaz ve kaydedilmez.
         # Without this iOS may close the Wi-Fi link after 30 minutes with the screen locked.
         UIRequiresPersistentWiFi: true
+        NSSupportsLiveActivities: true
         # The connection check uses plain HTTP to captive.apple.com only.
         NSAppTransportSecurity:
           NSExceptionDomains:
@@ -55,6 +59,26 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_PREVIEWS: YES
+
+  # Lock screen and Dynamic Island status.
+  HotspotKeeperWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      - path: Shared
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Bağlantı Tutucu
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.canakboyraz.hotspotkeeper.widgets
+        TARGETED_DEVICE_FAMILY: "1"
 
 schemes:
   HotspotKeeper:

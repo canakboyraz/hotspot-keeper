@@ -14,6 +14,7 @@ workflows:
         # After changing capabilities, regenerate the profile, fetch it again and update the name here.
         provisioning_profiles:
           - hotspot_appstore_v2
+          - hotspot_widgets_appstore
         certificates:
           - kickoff_distribution
       vars:

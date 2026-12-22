@@ -13,6 +13,8 @@ struct ContentView: View {
                     UsageCard()
                     StatsCard()
                     SettingsCard()
+                    AutomationCard()
+                    SummaryCard()
                     LogCard()
                     infoText
                 }
@@ -204,27 +206,47 @@ private struct UsageCard: View {
                 GridRow {
                     Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
                     Text("Bugün")
-                    Text("Bu ay")
+                    Text(keeper.usage.renewsOn == 1 ? "Bu ay" : "Bu dönem")
                 }
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 GridRow {
                     Text("Erişim noktası (tüm telefon)")
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(size(keeper.usage.hotspotToday)).bold()
-                    Text(size(keeper.usage.hotspotMonth)).bold()
+                    Text(ByteText.format(keeper.usage.hotspotToday)).bold()
+                    Text(ByteText.format(keeper.usage.hotspotMonth)).bold()
                 }
                 GridRow {
                     Text("Sadece bu uygulama")
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(size(keeper.usage.appToday))
-                    Text(size(keeper.usage.appMonth))
+                    Text(ByteText.format(keeper.usage.appToday))
+                    Text(ByteText.format(keeper.usage.appMonth))
                 }
                 .foregroundStyle(.secondary)
             }
             .font(.subheadline)
             .monospacedDigit()
-            Text("Uygulama çalışırken ölçülür, yaklaşık değerdir.")
+            Divider()
+            if let percent = keeper.quotaPercent {
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressView(value: min(1, Double(percent) / 100))
+                        .tint(percent >= 100 ? .red : percent >= 80 ? .orange : .green)
+                    Text("Paketin %\(percent) kadarı kullanıldı").font(.footnote)
+                }
+            }
+            Picker("Aylık paket", selection: $keeper.quotaGB) {
+                Text("Yok").tag(0)
+                ForEach([1, 2, 3, 5, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 75, 100, 150, 200], id: \.self) {
+                    Text("\($0) GB").tag($0)
+                }
+            }
+            .font(.subheadline)
+            Picker("Yenilenme günü", selection: Binding(get: { keeper.usage.renewsOn },
+                                                        set: { keeper.setRenewalDay($0) })) {
+                ForEach(1...28, id: \.self) { Text("Ayın \($0). günü").tag($0) }
+            }
+            .font(.subheadline)
+            Text("Uygulama çalışırken ölçülür, yaklaşık değerdir. Diğer telefonun kendi harcaması dahil değildir.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -232,12 +254,37 @@ private struct UsageCard: View {
         .background(Color.white.opacity(0.06))
         .clipShape(RoundedRectangle(cornerRadius: 16))
     }
+}
 
-    private func size(_ bytes: Int64) -> String {
-        let mb = Double(bytes) / 1_000_000
-        let tr = Locale(identifier: "tr_TR")
-        if mb >= 1000 { return String(format: "%.2f GB", locale: tr, mb / 1000) }
-        return String(format: mb >= 100 ? "%.0f MB" : "%.1f MB", locale: tr, mb)
+// MARK: - Shortcuts automation
+
+private struct AutomationCard: View {
+    private let steps = [
+        "Kısayollar uygulamasında Otomasyon sekmesine gir, + düğmesine bas.",
+        "Wi-Fi'ı seç, ağ olarak erişim noktanı işaretle.",
+        "Hemen Çalıştır'ı seç.",
+        "Eylem olarak \"Bağlantı Tutucu'yu Başlat\"ı ekle."
+    ]
+
+    var body: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                    Text("\(index + 1). \(step)")
+                }
+                if let url = URL(string: "shortcuts://") {
+                    Link("Kısayollar'ı aç", destination: url).padding(.top, 4)
+                }
+            }
+            .font(.footnote)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 10)
+        } label: {
+            Text("Bağlanınca kendiliğinden başlat").font(.headline).foregroundStyle(.white)
+        }
+        .padding(16)
+        .background(Color.white.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -349,6 +396,11 @@ private struct SettingsCard: View {
             .pickerStyle(.segmented)
 
             Toggle("Koparsa bildirim gönder", isOn: $keeper.notifyOnDrop)
+            Toggle("Kilit ekranında durumu göster", isOn: $keeper.showLive)
+            Toggle("Pil tasarrufu", isOn: $keeper.batterySaver)
+            Text("Bağlantı uzun süre sorunsuzsa daha seyrek kontrol eder. Şu an \(keeper.currentInterval) saniyede bir.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         .padding(16)
         .background(Color.white.opacity(0.06))

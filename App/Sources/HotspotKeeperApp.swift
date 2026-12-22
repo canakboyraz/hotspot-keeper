@@ -4,7 +4,7 @@ import UserNotifications
 @main
 struct HotspotKeeperApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var keeper = KeeperEngine()
+    @StateObject private var keeper = KeeperEngine.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {

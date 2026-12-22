@@ -12,6 +12,10 @@ struct UsageMeter: Codable {
     private(set) var appToday: Int64 = 0
     private(set) var appMonth: Int64 = 0
 
+    /// Day of the month the data plan renews. Optional so that counters saved by older versions still load.
+    private var renewalDay: Int?
+    var renewsOn: Int { renewalDay ?? 1 }
+
     private static let storeKey = "usageMeter"
 
     static func load() -> UsageMeter {
@@ -34,13 +38,31 @@ struct UsageMeter: Codable {
         appMonth += app
     }
 
-    mutating func reset() { self = UsageMeter() }
+    mutating func reset() {
+        let day = renewalDay
+        self = UsageMeter()
+        renewalDay = day
+    }
+
+    /// Moves the renewal day without losing what was counted so far.
+    mutating func setRenewalDay(_ day: Int) {
+        rollOver()
+        renewalDay = day
+        monthKey = periodKey(Date())
+    }
+
+    /// The month in which the current plan period began.
+    private func periodKey(_ now: Date) -> String {
+        let shifted = Calendar.current.date(byAdding: .day, value: 1 - renewsOn, to: now) ?? now
+        let c = Calendar.current.dateComponents([.year, .month], from: shifted)
+        return "\(c.year ?? 0)-\(c.month ?? 0)"
+    }
 
     /// Starts from zero on a new day or month.
     mutating func rollOver(now: Date = Date()) {
         let c = Calendar.current.dateComponents([.year, .month, .day], from: now)
-        let month = "\(c.year ?? 0)-\(c.month ?? 0)"
-        let day = "\(month)-\(c.day ?? 0)"
+        let month = periodKey(now)
+        let day = "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
         if day != dayKey { dayKey = day; hotspotToday = 0; appToday = 0 }
         if month != monthKey { monthKey = month; hotspotMonth = 0; appMonth = 0 }
     }

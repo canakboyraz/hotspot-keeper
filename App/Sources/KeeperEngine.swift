@@ -17,12 +17,19 @@ import UIKit
 @MainActor
 final class KeeperEngine: ObservableObject {
 
+    static let shared = KeeperEngine()
+
     enum LinkState { case unknown, online, offline }
 
     private enum Keys {
         static let interval = "interval"
         static let notify = "notifyOnDrop"
         static let wasRunning = "wasRunning"
+        static let saver = "batterySaver"
+        static let saverPause = "saverPausedUntil"
+        static let quota = "quotaGB"
+        static let quotaWarned = "quotaWarned"
+        static let live = "liveStatus"
     }
 
     // MARK: Published state
@@ -39,6 +46,31 @@ final class KeeperEngine: ObservableObject {
     @Published private(set) var audioProblem: String?
     @Published private(set) var usage = UsageMeter.load()
     @Published private(set) var log = EventLog.load()
+    @Published private(set) var drops = DropHistory.load()
+    /// Seconds between checks right now; longer than `interval` when battery saving kicks in.
+    @Published private(set) var currentInterval = 10
+
+    /// Checks less often while the link has been stable for a while.
+    @Published var batterySaver: Bool {
+        didSet { UserDefaults.standard.set(batterySaver, forKey: Keys.saver); applyInterval() }
+    }
+
+    /// Data plan in GB, 0 when not set.
+    @Published var quotaGB: Int {
+        didSet {
+            UserDefaults.standard.set(quotaGB, forKey: Keys.quota)
+            UserDefaults.standard.removeObject(forKey: Keys.quotaWarned)
+            checkQuota()
+        }
+    }
+
+    /// Lock screen and Dynamic Island status.
+    @Published var showLive: Bool {
+        didSet {
+            UserDefaults.standard.set(showLive, forKey: Keys.live)
+            showLive ? updateLive() : live.end()
+        }
+    }
     /// Name of the hotspot to rejoin by itself; empty when none is saved.
     @Published private(set) var hotspotName = SavedHotspot.name
     @Published private(set) var joining = false
@@ -48,7 +80,7 @@ final class KeeperEngine: ObservableObject {
     @Published var interval: Int {
         didSet {
             UserDefaults.standard.set(interval, forKey: Keys.interval)
-            if isRunning { startTimer() }
+            applyInterval()
         }
     }
 
@@ -72,11 +104,14 @@ final class KeeperEngine: ObservableObject {
     private var retryTask: Task<Void, Never>?
     private var lastTick: Date?
     private var dropStarted: Date?
+    private var dropCause = DropRecord.Cause.wifi
     private var lastCounters: WiFiCounters?
     private var lastWatchdog: Date?
     private var lastJoin: Date?
     private var triedInBackground = false
     private var joinDeclined = false
+    private var stableSince: Date?
+    private let live = LiveStatus()
     private var pathKnown = false
     private var audioInterrupted = false
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
@@ -105,6 +140,9 @@ final class KeeperEngine: ObservableObject {
         let saved = defaults.integer(forKey: Keys.interval)
         interval = saved > 0 ? min(saved, 30) : 10
         notifyOnDrop = defaults.object(forKey: Keys.notify) as? Bool ?? true
+        batterySaver = defaults.object(forKey: Keys.saver) as? Bool ?? true
+        quotaGB = defaults.integer(forKey: Keys.quota)
+        showLive = defaults.object(forKey: Keys.live) as? Bool ?? true
 
         monitor.pathUpdateHandler = { [weak self] path in
             let wifi = path.status == .satisfied && path.usesInterfaceType(.wifi)
@@ -134,19 +172,24 @@ final class KeeperEngine: ObservableObject {
         dropNotified = false
         dropStarted = nil
         lastTick = nil
+        stableSince = nil
+        linkState = .unknown
         lastCounters = WiFiCounters.read()
         addLog(.info, "Başlatıldı")
         startAudio()
         startTimer()
         ping()
-        if notifyOnDrop { requestNotificationPermission() }
+        if notifyOnDrop || quotaGB > 0 { requestNotificationPermission() }
         pushBackWatchdog(force: true)
+        updateLive()
     }
 
     func stop() {
         guard isRunning else { return }
         measureUsage()
         addLog(.info, "Durduruldu")
+        finishDrop()
+        live.end()
         isRunning = false
         retryTask?.cancel()
         retryTask = nil
@@ -244,7 +287,8 @@ final class KeeperEngine: ObservableObject {
         let now = Date()
         if let last = lastTick {
             let gap = now.timeIntervalSince(last)
-            if gap > Double(interval) * 2 + 30 {
+            if gap > Double(currentInterval) * 2 + 30 {
+                addDrop(from: last, to: now, cause: .appStopped)
                 addLog(.bad, "iOS uygulamayı \(Self.duration(gap)) durdurmuş")
             }
         }
@@ -252,6 +296,8 @@ final class KeeperEngine: ObservableObject {
         ensureAudio()
         measureUsage()
         pushBackWatchdog()
+        applyInterval()
+        updateLive()
         ping()
     }
 
@@ -279,12 +325,89 @@ final class KeeperEngine: ObservableObject {
         lastCounters = now
         usage.add(hotspot: onHotspot ? used : 0)
         usage.save()
+        checkQuota()
+    }
+
+    // MARK: Data plan
+
+    /// Share of the data plan used in this period, or nil when no plan is set.
+    var quotaPercent: Int? {
+        guard quotaGB > 0 else { return nil }
+        return Int(Double(usage.hotspotMonth) / (Double(quotaGB) * 1_000_000_000) * 100)
+    }
+
+    func setRenewalDay(_ day: Int) {
+        usage.setRenewalDay(day)
+        usage.save()
+        UserDefaults.standard.removeObject(forKey: Keys.quotaWarned)
+    }
+
+    /// Notifies once at 80% and once at 100% of the plan in each period.
+    private func checkQuota() {
+        guard let percent = quotaPercent else { return }
+        let level = percent >= 100 ? 100 : percent >= 80 ? 80 : 0
+        guard level > 0 else { return }
+        let warned = UserDefaults.standard.string(forKey: Keys.quotaWarned) ?? ""
+        let done = "\(usage.monthKey)|\(level)"
+        guard warned != done, warned != "\(usage.monthKey)|100" else { return }
+        UserDefaults.standard.set(done, forKey: Keys.quotaWarned)
+        notify(title: level == 100 ? "Paketin bitti" : "Paketinin %80'i doldu",
+               body: "Bu dönem \(ByteText.format(usage.hotspotMonth)) harcandı, paketin \(quotaGB) GB.",
+               always: true)
+    }
+
+    // MARK: Battery saving
+
+    /// 20 s after 10 stable minutes, 30 s after 30. Any failure returns to the chosen interval.
+    private var wantedInterval: Int {
+        guard batterySaver, isRunning, let since = stableSince,
+              Date().timeIntervalSince1970 > UserDefaults.standard.double(forKey: Keys.saverPause) else { return interval }
+        let stable = Date().timeIntervalSince(since)
+        if stable > 30 * 60 { return max(interval, 30) }
+        if stable > 10 * 60 { return max(interval, 20) }
+        return interval
+    }
+
+    private func applyInterval() {
+        let wanted = wantedInterval
+        guard wanted != currentInterval || (isRunning && timer == nil) else { return }
+        currentInterval = wanted
+        if isRunning { startTimer() }
+    }
+
+    // MARK: Drop history and lock screen status
+
+    private func addDrop(from start: Date, to end: Date, cause: DropRecord.Cause) {
+        drops.append(DropRecord(start: start, end: end, cause: cause))
+        let limit = Date().addingTimeInterval(-60 * 86_400)
+        drops.removeAll { $0.start < limit }
+        DropHistory.save(drops)
+    }
+
+    private func finishDrop() {
+        guard let start = dropStarted else { return }
+        addDrop(from: start, to: Date(), cause: dropCause)
+        dropStarted = nil
+    }
+
+    private func updateLive() {
+        guard isRunning, showLive else { return }
+        let status: KeeperActivityAttributes.Status
+        switch linkState {
+        case .online: status = .online
+        case .offline: status = .offline
+        case .unknown: status = .checking
+        }
+        live.update(.init(status: status, todayBytes: usage.hotspotToday, periodBytes: usage.hotspotMonth,
+                          quotaPercent: quotaPercent),
+                    onScreen: UIApplication.shared.applicationState == .active)
     }
 
     func resetUsage() {
         usage.reset()
         usage.rollOver()
         usage.save()
+        UserDefaults.standard.removeObject(forKey: Keys.quotaWarned)
     }
 
     private func addLog(_ kind: LogEntry.Kind, _ text: String) {
@@ -298,7 +421,7 @@ final class KeeperEngine: ObservableObject {
         EventLog.save(log)
     }
 
-    private static func duration(_ seconds: TimeInterval) -> String {
+    static func duration(_ seconds: TimeInterval) -> String {
         let s = Int(seconds)
         if s < 60 { return "\(s) sn" }
         if s < 3600 { return "\(s / 60) dk" }
@@ -428,7 +551,8 @@ final class KeeperEngine: ObservableObject {
 
     private func startTimer() {
         timer?.invalidate()
-        let t = Timer(timeInterval: TimeInterval(interval), repeats: true) { [weak self] _ in
+        currentInterval = wantedInterval
+        let t = Timer(timeInterval: TimeInterval(currentInterval), repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
         t.tolerance = 0.5
@@ -466,12 +590,13 @@ final class KeeperEngine: ObservableObject {
             lastLatencyMs = latencyMs
             consecutiveFails = 0
             linkState = .online
+            if stableSince == nil { stableSince = Date() }
             triedInBackground = false
             retryTask?.cancel()
             retryTask = nil
             if let since = dropStarted {
                 addLog(.good, "Bağlantı geri geldi (\(Self.duration(Date().timeIntervalSince(since))) sürdü)")
-                dropStarted = nil
+                finishDrop()
             }
             if dropNotified {
                 dropNotified = false
@@ -480,10 +605,17 @@ final class KeeperEngine: ObservableObject {
         } else {
             failCount += 1
             consecutiveFails += 1
+            stableSince = nil
             if consecutiveFails >= 2 {
                 linkState = .offline
                 if dropStarted == nil {
                     dropStarted = Date()
+                    dropCause = onWiFi ? .internet : .wifi
+                    if currentInterval > interval {
+                        // Checking less often may have caused this, so go without saving for a day.
+                        UserDefaults.standard.set(Date().timeIntervalSince1970 + 86_400, forKey: Keys.saverPause)
+                        addLog(.info, "Pil tasarrufu 24 saat duraklatıldı")
+                    }
                     if onWiFi { addLog(.bad, "Wi-Fi bağlı ama internet yok") }
                 }
                 if pathKnown && !onWiFi { rejoinIfPossible() }
@@ -497,8 +629,10 @@ final class KeeperEngine: ObservableObject {
                                    : "Buna dokun, uygulama \(hotspotName) ağına yeniden bağlansın.")
                 }
             }
+            applyInterval()
             retrySoon()
         }
+        updateLive()
     }
 
     /// While the link is down, check every 3 seconds instead of waiting for the next beat.
@@ -517,8 +651,8 @@ final class KeeperEngine: ObservableObject {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
-    private func notify(title: String, body: String) {
-        guard notifyOnDrop else { return }
+    private func notify(title: String, body: String, always: Bool = false) {
+        guard notifyOnDrop || always else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
